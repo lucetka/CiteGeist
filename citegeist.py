@@ -1,6 +1,5 @@
-
-#citegeist_new.py
-
+# citegeist_new.py
+# next: add FWCI option to BCG charts
 
 import streamlit as st
 import requests
@@ -8,7 +7,7 @@ import pandas as pd
 import plotly.express as px
 import colorcet as cc
 
-st.set_page_config(page_title="CiteGeist", layout="wide")
+st.set_page_config(page_title="Journal Hype vs. Longevity", layout="wide")
 
 BASE_URL = "https://" + "api.openalex.org"
 
@@ -49,12 +48,17 @@ top_n_topics = st.sidebar.slider(
     "Top N Topics in Legend (rest grouped as 'Other')",
     min_value=5, max_value=20, value=14
 )
-quadrant_stat = st.sidebar.radio(
-    "BCG Quadrant Crosshairs",
-    ["Median", "Mean (Trimmed 95%)"],
-    horizontal=True,
-    help="Splits charts into 4 BCG-style quadrants using journal-wide statistical baselines."
+
+ref_mode = st.sidebar.radio(
+    "Reference Lines",
+    ["Both (Quadrants + Diagonal)", "BCG Quadrants Only", "Diagonal Trajectory (y = x)"],
 )
+quadrant_stat = st.sidebar.radio(
+    "Quadrant Crosshair Baseline",
+    ["Median", "Mean (Trimmed 95%)"],
+    horizontal=True
+)
+
 agg_metric = st.sidebar.radio(
     "Topic Bubble Chart Metric",
     ["Median", "Mean"],
@@ -111,6 +115,33 @@ def fetch_works(source_id, start_year, end_year, max_pages, api_key, email):
         if not cursor:
             break
     return works
+
+
+def apply_reference_overlays(fig, ref_mode, qx, qy, min_val, max_val):
+    """Adds diagonal trajectory line and/or BCG quadrant crosshairs + corner labels."""
+    if "Diagonal" in ref_mode or "Both" in ref_mode:
+        fig.add_shape(
+            type="line", x0=min_val, y0=min_val, x1=max_val, y1=max_val,
+            line=dict(color="royalblue", width=1.2, dash="dot")
+        )
+
+    if "Quadrants" in ref_mode or "Both" in ref_mode:
+        fig.add_vline(x=qx, line_dash="dash", line_color="#666666", line_width=1.2)
+        fig.add_hline(y=qy, line_dash="dash", line_color="#666666", line_width=1.2)
+        
+        corners = [
+            (0.98, 0.98, "⭐ STARS", "right", "top"),
+            (0.02, 0.98, "🌹💤 SLEEPING BEAUTIES", "left", "top"),
+            (0.98, 0.02, "💥🍳 FLASH IN THE PANS", "right", "bottom"),
+            (0.02, 0.02, "💀 NICHE / BACKLIST ", "left", "bottom"),
+        ]
+        for cx, cy, label, xanchor, yanchor in corners:
+            fig.add_annotation(
+                xref="paper", yref="paper", x=cx, y=cy, text=label,
+                showarrow=False, xanchor=xanchor, yanchor=yanchor,
+                font=dict(size=11, color="rgba(90, 90, 90, 0.65)")
+            )
+
 
 
 # --- MAIN APP ---
@@ -249,9 +280,10 @@ fig = px.scatter(
     height=580
 )
 
-# Add BCG Quadrant Crosshairs
-fig.add_vline(x=qx, line_dash="dash", line_color="#666666", line_width=1.2)
-fig.add_hline(y=qy, line_dash="dash", line_color="#666666", line_width=1.2)
+max_val = max(plot_df["X_Val"].max(), plot_df["Y_Val"].max(), 10)
+min_val = 1 if use_log else 0
+apply_reference_overlays(fig, ref_mode, qx, qy, min_val, max_val)
+
 
 fig.update_traces(marker=dict(size=9, line=dict(width=0.5, color="DarkSlateGrey")))
 fig.update_layout(
@@ -314,8 +346,10 @@ if not topic_agg.empty:
         template="plotly_white",
         height=550
     )
-    fig_bubble.add_vline(x=bx_thresh, line_dash="dash", line_color="#666666", line_width=1.2)
-    fig_bubble.add_hline(y=by_thresh, line_dash="dash", line_color="#666666", line_width=1.2)
+    
+    b_max = max(topic_agg["Early"].max(), topic_agg["Long_Term"].max(), 5)
+    apply_reference_overlays(fig_bubble, ref_mode, bx_thresh, by_thresh, 0, b_max)
+
     fig_bubble.update_traces(
         textposition="top center",
         textfont=dict(size=10, color="#333333"),
